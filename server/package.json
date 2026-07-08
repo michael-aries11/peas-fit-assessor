@@ -1,0 +1,25 @@
+{
+  "name": "peas-fit-assessor-server",
+  "version": "1.0.0",
+  "description": "PEAS Funder Fit Assessor - Express API",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "mammoth": "^1.7.2",
+    "mongoose": "^8.4.1",
+    "multer": "^2.2.0",
+    "openai": "^4.52.7",
+    "pdf-parse": "^1.1.1"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.4.3",
+    "nodemon": "^3.1.4"
+  }
+}
