@@ -4,8 +4,12 @@ import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { connectDB } from './config/db.js';
+import { seedDefaultCriteria } from './config/seed.js';
 import partnersRouter from './routes/partners.js';
 import assessRouter from './routes/assess.js';
+import scrapeRouter from './routes/scrape.js';
+import fundersRouter from './routes/funders.js';
+import criteriaRouter from './routes/criteria.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 5000;
@@ -18,6 +22,9 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use('/api/partners', partnersRouter);
 app.use('/api/assess', assessRouter);
+app.use('/api/scrape', scrapeRouter);
+app.use('/api/funders', fundersRouter);
+app.use('/api/criteria', criteriaRouter);
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', ts: new Date().toISOString() }));
 
@@ -34,7 +41,8 @@ app.use((err, _req, res, _next) => {
 });
 
 connectDB()
-  .then(() => {
+  .then(async () => {
+    await seedDefaultCriteria();
     app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
   })
   .catch((err) => {

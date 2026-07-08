@@ -7,7 +7,7 @@ async function request(url, options = {}) {
   return data;
 }
 
-// ─── Partners ────────────────────────────────────────────────────────────────
+// ─── Partners (grantee) ───────────────────────────────────────────────────────
 
 export const getPartners = () => request('/partners');
 export const getPartner = (id) => request(`/partners/${id}`);
@@ -33,6 +33,59 @@ export const uploadPartnerDocs = (id, files) => {
   return request(`/partners/${id}/docs`, { method: 'POST', body: fd });
 };
 
+// ─── Funders (grantor) ────────────────────────────────────────────────────────
+
+export const getFunders = () => request('/funders');
+export const getFunder = (id) => request(`/funders/${id}`);
+export const createFunder = (body) =>
+  request('/funders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+export const updateFunder = (id, body) =>
+  request(`/funders/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+export const deleteFunder = (id) => request(`/funders/${id}`, { method: 'DELETE' });
+export const clearFunderDocs = (id) => request(`/funders/${id}/docs`, { method: 'DELETE' });
+
+export const buildFunderProfile = (id, { files = [], pastedText = '', sourceUrl = '' }) => {
+  const fd = new FormData();
+  files.forEach((f) => fd.append('files', f));
+  if (pastedText) fd.append('pastedText', pastedText);
+  if (sourceUrl) fd.append('sourceUrl', sourceUrl);
+  return request(`/funders/${id}/docs`, { method: 'POST', body: fd });
+};
+
+// ─── Scraper ─────────────────────────────────────────────────────────────────
+
+export const scrapeUrl = (url) =>
+  request('/scrape', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+
+// ─── Criteria library ─────────────────────────────────────────────────────────
+
+export const getCriteria = () => request('/criteria');
+export const createCriterion = (body) =>
+  request('/criteria', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+export const updateCriterion = (id, body) =>
+  request(`/criteria/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+export const deleteCriterion = (id) => request(`/criteria/${id}`, { method: 'DELETE' });
+
 // ─── Assessments ─────────────────────────────────────────────────────────────
 
 export const getAssessments = (partnerId) =>
@@ -40,11 +93,13 @@ export const getAssessments = (partnerId) =>
 export const getAssessment = (id) => request(`/assess/${id}`);
 export const deleteAssessment = (id) => request(`/assess/${id}`, { method: 'DELETE' });
 
-export const runAssessment = ({ partnerId, funderFiles, pastedText, funderName }) => {
+export const runAssessment = ({ partnerId, funderProfileId, funderFiles, pastedText, funderName, criteriaOverride }) => {
   const fd = new FormData();
   if (partnerId) fd.append('partnerId', partnerId);
+  if (funderProfileId) fd.append('funderProfileId', funderProfileId);
   if (funderName) fd.append('funderName', funderName);
   if (pastedText) fd.append('pastedText', pastedText);
   if (funderFiles) funderFiles.forEach((f) => fd.append('funderFiles', f));
+  if (criteriaOverride) fd.append('criteriaOverride', JSON.stringify(criteriaOverride));
   return request('/assess', { method: 'POST', body: fd });
 };

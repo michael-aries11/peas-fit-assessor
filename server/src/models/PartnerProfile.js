@@ -1,15 +1,5 @@
 import mongoose from 'mongoose';
 
-const CriterionWeightSchema = new mongoose.Schema(
-  {
-    key: { type: String, required: true },
-    label: { type: String, required: true },
-    weight: { type: Number, required: true, min: 0, max: 100 },
-    description: { type: String },
-  },
-  { _id: false }
-);
-
 const PartnerProfileSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -27,7 +17,7 @@ const PartnerProfileSchema = new mongoose.Schema(
       },
     ],
 
-    // Structured profile built by OpenAI from the source docs
+    // Structured profile built by OpenAI from the source docs (legacy)
     structuredProfile: {
       mission: { type: String },
       vision: { type: String },
@@ -47,48 +37,22 @@ const PartnerProfileSchema = new mongoose.Schema(
       additionalContext: { type: String },
     },
 
-    // Configurable scoring weights — must sum to ~100
-    criteriaWeights: {
-      type: [CriterionWeightSchema],
-      default: [
+    // Criteria selected for this partner, each with an individual weight.
+    // Definitions live in the Criterion collection; only the ObjectId ref + weight
+    // are stored here. The GET routes populate and flatten to { key, label, weight }.
+    criteriaConfig: {
+      type: [
         {
-          key: 'thematic_alignment',
-          label: 'Funding objectives / thematic alignment',
-          weight: 25,
-          description: 'How closely the funder\'s stated themes match the partner\'s work',
-        },
-        {
-          key: 'org_type_fit',
-          label: 'Organisation-type fit',
-          weight: 20,
-          description: 'Does the funder explicitly support non-profits / charities in sub-Saharan Africa?',
-        },
-        {
-          key: 'funding_level',
-          label: 'Funding level fit',
-          weight: 15,
-          description: 'Does the funder\'s typical grant size match the partner\'s needs?',
-        },
-        {
-          key: 'geographic_focus',
-          label: 'Geographic focus',
-          weight: 15,
-          description: 'Does the funder\'s geographic scope include the partner\'s operating countries?',
-        },
-        {
-          key: 'mission_correlation',
-          label: 'Mission / vision correlation',
-          weight: 15,
-          description: 'Depth of alignment between mission statements and strategic priorities',
-        },
-        {
-          key: 'eligibility',
-          label: 'Eligibility & exclusions',
-          weight: 10,
-          description: 'No explicit exclusions that would disqualify the partner',
+          criterion: { type: mongoose.Schema.Types.ObjectId, ref: 'Criterion', required: true },
+          weight: { type: Number, required: true, min: 0, max: 100 },
+          _id: false,
         },
       ],
+      default: [],
     },
+
+    // Markdown-canonical profile — editable by humans; used directly as LLM input
+    profileMarkdown: { type: String, default: '' },
 
     profileBuiltAt: { type: Date },
   },

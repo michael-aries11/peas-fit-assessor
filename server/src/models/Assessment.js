@@ -24,6 +24,11 @@ const AssessmentSchema = new mongoose.Schema(
     partnerName: { type: String },
 
     funderName: { type: String, default: 'Unknown Funder' },
+    funderProfileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FunderProfile',
+      default: null,
+    },
     funderRawText: { type: String },
     funderSourceFiles: [
       {

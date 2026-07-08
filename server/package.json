@@ -6,7 +6,8 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "seed": "node scripts/seed.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -15,6 +16,7 @@
     "mammoth": "^1.7.2",
     "mongoose": "^8.4.1",
     "multer": "^2.2.0",
+    "node-html-parser": "^9.0.0",
     "openai": "^4.52.7",
     "pdf-parse": "^1.1.1"
   },

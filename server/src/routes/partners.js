@@ -7,14 +7,40 @@ import PartnerProfile from '../models/PartnerProfile.js';
 
 const router = Router();
 
+/**
+ * Populate criteriaConfig and flatten to the shape the client + LLM expect:
+ *   [{ key, label, description, weight }]
+ * Filters out any stale refs whose Criterion document was deleted.
+ */
+function flattenCriteria(partner) {
+  return (partner.criteriaConfig || [])
+    .filter((c) => c.criterion)
+    .map((c) => ({
+      criterionId: c.criterion._id,
+      key: c.criterion.key,
+      label: c.criterion.label,
+      description: c.criterion.description || '',
+      weight: c.weight,
+    }));
+}
+
 // GET /api/partners — list all partner profiles (summary)
 router.get('/', async (_req, res, next) => {
   try {
     const profiles = await PartnerProfile.find(
       {},
-      'name isDefault profileBuiltAt createdAt updatedAt structuredProfile.mission sourceFiles'
-    ).sort({ isDefault: -1, updatedAt: -1 });
-    res.json(profiles);
+      'name isDefault profileBuiltAt profileMarkdown createdAt updatedAt structuredProfile.mission sourceFiles criteriaConfig'
+    )
+      .populate('criteriaConfig.criterion')
+      .sort({ isDefault: -1, updatedAt: -1 });
+
+    const result = profiles.map((p) => {
+      const obj = p.toObject();
+      obj.criteriaWeights = flattenCriteria(p);
+      return obj;
+    });
+
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -23,9 +49,14 @@ router.get('/', async (_req, res, next) => {
 // GET /api/partners/:id — full profile
 router.get('/:id', async (req, res, next) => {
   try {
-    const profile = await PartnerProfile.findById(req.params.id);
+    const profile = await PartnerProfile.findById(req.params.id).populate(
+      'criteriaConfig.criterion'
+    );
     if (!profile) return res.status(404).json({ error: 'Partner profile not found' });
-    res.json(profile);
+
+    const obj = profile.toObject();
+    obj.criteriaWeights = flattenCriteria(profile);
+    res.json(obj);
   } catch (err) {
     next(err);
   }
@@ -59,54 +90,45 @@ router.post('/:id/docs', upload.array('files', 10), async (req, res, next) => {
       return res.status(400).json({ error: 'No files uploaded' });
     }
 
-    // Extract text from all uploaded files
     const { results, combined } = await extractTextFromFiles(files);
 
-    // Append to existing raw text (so you can upload docs in batches)
     const newRawText = partner.rawText
       ? `${partner.rawText}\n\n${combined}`
       : combined;
 
-    // Track source files
     const newSourceFiles = results.map((r) => ({
       originalName: r.originalName,
       mimeType: r.mimeType,
       uploadedAt: new Date(),
     }));
 
-    // Build structured profile using OpenAI
-    const { profile: structuredProfile, tokensUsed, model } = await buildProfile(
-      partner.name,
-      newRawText
-    );
+    const { markdown, tokensUsed, model } = await buildProfile(partner.name, newRawText);
 
-    // Persist
     partner.rawText = newRawText;
     partner.sourceFiles.push(...newSourceFiles);
-    partner.structuredProfile = structuredProfile;
+    partner.profileMarkdown = markdown;
     partner.profileBuiltAt = new Date();
     await partner.save();
 
-    // Clean up temp uploads
     await Promise.allSettled(files.map((f) => fs.unlink(f.path)));
 
-    res.json({
-      message: 'Profile built successfully',
-      partner,
-      tokensUsed,
-      model,
-    });
+    const populated = await PartnerProfile.findById(partner._id).populate(
+      'criteriaConfig.criterion'
+    );
+    const obj = populated.toObject();
+    obj.criteriaWeights = flattenCriteria(populated);
+
+    res.json({ message: 'Profile built successfully', partner: obj, tokensUsed, model });
   } catch (err) {
-    // Clean up on error
     await Promise.allSettled(files.map((f) => fs.unlink(f.path)));
     next(err);
   }
 });
 
-// PATCH /api/partners/:id — update name, isDefault, or criteriaWeights
+// PATCH /api/partners/:id — update name, isDefault, criteriaConfig, or profileMarkdown
 router.patch('/:id', async (req, res, next) => {
   try {
-    const { name, isDefault, criteriaWeights } = req.body;
+    const { name, isDefault, criteriaConfig, profileMarkdown } = req.body;
 
     const partner = await PartnerProfile.findById(req.params.id);
     if (!partner) return res.status(404).json({ error: 'Partner profile not found' });
@@ -120,17 +142,32 @@ router.patch('/:id', async (req, res, next) => {
       partner.isDefault = isDefault;
     }
 
-    if (criteriaWeights !== undefined) {
-      // Validate weights sum to ~100 (allow ±5)
-      const total = criteriaWeights.reduce((s, c) => s + (c.weight || 0), 0);
-      if (Math.abs(total - 100) > 5) {
-        return res.status(400).json({ error: `Criteria weights must sum to 100 (got ${total})` });
+    if (profileMarkdown !== undefined) {
+      partner.profileMarkdown = profileMarkdown;
+    }
+
+    // criteriaConfig: [{ criterionId, weight }]
+    if (criteriaConfig !== undefined) {
+      const total = criteriaConfig.reduce((s, c) => s + (Number(c.weight) || 0), 0);
+      if (criteriaConfig.length > 0 && Math.abs(total - 100) > 5) {
+        return res.status(400).json({
+          error: `Criteria weights must sum to 100 (got ${total})`,
+        });
       }
-      partner.criteriaWeights = criteriaWeights;
+      partner.criteriaConfig = criteriaConfig.map((c) => ({
+        criterion: c.criterionId,
+        weight: Number(c.weight),
+      }));
     }
 
     await partner.save();
-    res.json(partner);
+
+    const populated = await PartnerProfile.findById(partner._id).populate(
+      'criteriaConfig.criterion'
+    );
+    const obj = populated.toObject();
+    obj.criteriaWeights = flattenCriteria(populated);
+    res.json(obj);
   } catch (err) {
     next(err);
   }
@@ -147,7 +184,7 @@ router.delete('/:id', async (req, res, next) => {
   }
 });
 
-// DELETE /api/partners/:id/docs — clear all documents, reset raw text and structured profile
+// DELETE /api/partners/:id/docs — clear all documents, reset raw text and profile
 router.delete('/:id/docs', async (req, res, next) => {
   try {
     const partner = await PartnerProfile.findById(req.params.id);

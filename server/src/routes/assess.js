@@ -4,69 +4,128 @@ import { upload } from '../middleware/upload.js';
 import { extractTextFromFiles } from '../services/extractText.js';
 import { assessFit } from '../services/openai.js';
 import PartnerProfile from '../models/PartnerProfile.js';
+import FunderProfile from '../models/FunderProfile.js';
 import Assessment from '../models/Assessment.js';
 
 const router = Router();
 
 // POST /api/assess — run a funder fit assessment
-// Accepts: multipart/form-data with optional funder files + pastedText + partnerId
+// Accepts multipart/form-data:
+//   partnerId     — ObjectId of the partner profile
+//   funderProfileId — ObjectId of a saved funder profile (optional)
+//   funderFiles   — file uploads (for one-off funder input)
+//   pastedText    — pasted/scraped text (for one-off funder input)
+//   funderName    — display name override
 router.post('/', upload.array('funderFiles', 10), async (req, res, next) => {
   const files = req.files || [];
   try {
-    const { partnerId, pastedText, funderName } = req.body;
+    const { partnerId, pastedText, funderName, funderProfileId } = req.body;
 
-    // Resolve partner profile
+    // ── Parse per-assessment criteria override ───────────────────────────────
+    let criteriaOverride = null;
+    if (req.body.criteriaOverride) {
+      try {
+        const parsed = JSON.parse(req.body.criteriaOverride);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length > 0 &&
+          parsed.every((c) => c.key && c.label && typeof c.weight === 'number')
+        ) {
+          const total = parsed.reduce((s, c) => s + c.weight, 0);
+          if (Math.abs(total - 100) <= 15) {
+            criteriaOverride = parsed;
+          }
+        }
+      } catch {
+        // Malformed JSON — ignore and fall back to partner defaults
+      }
+    }
+
+    // ── Resolve partner profile ──────────────────────────────────────────────
     let partner;
     if (partnerId) {
-      partner = await PartnerProfile.findById(partnerId);
+      partner = await PartnerProfile.findById(partnerId).populate('criteriaConfig.criterion');
     } else {
-      partner = await PartnerProfile.findOne({ isDefault: true });
+      partner = await PartnerProfile.findOne({ isDefault: true }).populate('criteriaConfig.criterion');
     }
     if (!partner) {
       return res.status(400).json({
         error: 'No partner profile found. Create and configure a partner profile in Settings first.',
       });
     }
-    if (!partner.structuredProfile?.mission) {
+
+    // Flatten criteriaConfig refs to { key, label, weight } for the prompt
+    const partnerCriteria = (partner.criteriaConfig || [])
+      .filter((c) => c.criterion)
+      .map((c) => ({
+        key: c.criterion.key,
+        label: c.criterion.label,
+        weight: c.weight,
+      }));
+
+    // Prefer Markdown profile; fall back to stringified structuredProfile for legacy records
+    const partnerMarkdown =
+      partner.profileMarkdown?.trim() ||
+      (partner.structuredProfile?.mission
+        ? JSON.stringify(partner.structuredProfile, null, 2)
+        : null);
+
+    if (!partnerMarkdown) {
       return res.status(400).json({
         error: 'Partner profile has not been built yet. Upload documents in Settings to generate it.',
       });
     }
 
-    // Build funder text from uploaded files + pasted text
+    // ── Resolve funder text ──────────────────────────────────────────────────
     let funderRawText = '';
     let sourceFiles = [];
+    let resolvedFunderName = funderName || '';
+    let resolvedFunderProfileId = null;
 
-    if (files.length > 0) {
-      const { results, combined } = await extractTextFromFiles(files);
-      funderRawText = combined;
-      sourceFiles = results.map((r) => ({ originalName: r.originalName, mimeType: r.mimeType }));
+    if (funderProfileId) {
+      // Saved funder profile path
+      const savedFunder = await FunderProfile.findById(funderProfileId);
+      if (!savedFunder) {
+        return res.status(400).json({ error: 'Saved funder profile not found.' });
+      }
+      funderRawText = savedFunder.profileMarkdown?.trim() || savedFunder.rawText || '';
+      resolvedFunderName = funderName || savedFunder.name;
+      resolvedFunderProfileId = savedFunder._id;
+    } else {
+      // One-off path: files + pasted text
+      if (files.length > 0) {
+        const { results, combined } = await extractTextFromFiles(files);
+        funderRawText = combined;
+        sourceFiles = results.map((r) => ({ originalName: r.originalName, mimeType: r.mimeType }));
+      }
+
+      if (pastedText?.trim()) {
+        funderRawText = funderRawText
+          ? `${funderRawText}\n\n--- Pasted Text ---\n${pastedText.trim()}`
+          : pastedText.trim();
+      }
+
+      if (!funderRawText) {
+        return res.status(400).json({
+          error: 'Please select a saved funder profile, upload funder files, or paste funder text before assessing.',
+        });
+      }
     }
 
-    if (pastedText && pastedText.trim()) {
-      funderRawText = funderRawText
-        ? `${funderRawText}\n\n--- Pasted Text ---\n${pastedText.trim()}`
-        : pastedText.trim();
-    }
-
-    if (!funderRawText) {
-      return res.status(400).json({
-        error: 'Please upload funder files or paste funder text before assessing.',
-      });
-    }
-
-    // Run AI assessment
+    // ── Run AI assessment ────────────────────────────────────────────────────
+    const effectiveCriteria = criteriaOverride || partnerCriteria;
     const { assessment, tokensUsed, model } = await assessFit(
-      partner.structuredProfile,
-      partner.criteriaWeights,
+      partnerMarkdown,
+      effectiveCriteria,
       funderRawText
     );
 
-    // Persist to history
+    // ── Persist to history ───────────────────────────────────────────────────
     const saved = await Assessment.create({
       partnerProfileId: partner._id,
       partnerName: partner.name,
-      funderName: funderName || assessment.funderName || 'Unknown Funder',
+      funderName: resolvedFunderName || assessment.funderName || 'Unknown Funder',
+      funderProfileId: resolvedFunderProfileId,
       funderRawText,
       funderSourceFiles: sourceFiles,
       overallScore: assessment.overallScore,
@@ -89,9 +148,7 @@ router.post('/', upload.array('funderFiles', 10), async (req, res, next) => {
       tokensUsed,
     });
 
-    // Clean up temp files
     await Promise.allSettled(files.map((f) => fs.unlink(f.path)));
-
     res.json({ assessment: saved });
   } catch (err) {
     await Promise.allSettled(files.map((f) => fs.unlink(f.path)));
@@ -106,7 +163,7 @@ router.get('/', async (req, res, next) => {
     const filter = partnerId ? { partnerProfileId: partnerId } : {};
     const assessments = await Assessment.find(
       filter,
-      'partnerName funderName overallScore verdict createdAt modelUsed'
+      'partnerName funderName funderProfileId overallScore verdict createdAt modelUsed'
     ).sort({ createdAt: -1 }).limit(50);
     res.json(assessments);
   } catch (err) {

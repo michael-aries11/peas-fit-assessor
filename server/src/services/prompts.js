@@ -1,49 +1,133 @@
 /**
- * Prompts and JSON schemas for the two OpenAI calls:
- *   1. buildProfilePrompt  — condense partner docs into a structured profile
- *   2. assessFitPrompt     — score funder fit against the stored partner profile
+ * Prompts for the three OpenAI calls:
+ *   1. buildProfile      — condense grantee (partner) docs into a Markdown profile
+ *   2. buildFunderProfile — condense grantor (funder) docs into a Markdown profile
+ *   3. assessFit         — score fit between the two profiles (output JSON)
  */
 
-// ─── Profile Builder ─────────────────────────────────────────────────────────
+// ─── Grantee / Partner Profile Builder ───────────────────────────────────────
 
-export const PROFILE_SYSTEM_PROMPT = `You are an expert in international development, non-profit fundraising, and grant analysis. 
-Your task is to read one or more documents from a non-profit organisation and extract a precise, structured profile that will later be used to assess fit with potential funders.
+export const PROFILE_SYSTEM_PROMPT = `You are an expert in international development, non-profit fundraising, and grant analysis.
+Your task is to read one or more documents from a non-profit organisation and produce a clear, well-structured Markdown profile that will be used to assess fit with potential funders.
 
 Rules:
 - Be specific and evidence-based. Extract real figures, named programmes, and cited geographies — no vague generalisations.
 - Where documents conflict, treat the most recent Annual Report as authoritative.
-- If a field cannot be determined from the documents, set it to null.
+- If a field cannot be determined from the documents, write "Not stated" rather than omitting the section.
 - Do NOT invent information. State only what is evidenced in the source material.
-- Express funding needs as a realistic range based on programme costs and grant history visible in the documents.
-- Output ONLY valid JSON matching the schema. No markdown, no prose outside the JSON.`;
+- Output ONLY a Markdown document — no JSON, no preamble, no explanation outside the Markdown.`
 
 export const PROFILE_USER_PROMPT = (orgName, rawText) => `
 Organisation name: ${orgName}
 
-Below are the source documents. Extract the structured profile.
+Below are the source documents. Extract the structured profile and return it as a Markdown document using exactly the headings and structure shown below. Fill each section with specific, evidence-based detail from the documents.
 
 SOURCE DOCUMENTS:
 ${rawText}
 
-Return a JSON object with exactly this structure:
-{
-  "mission": "string — the organisation's stated mission in one or two sentences",
-  "vision": "string — the organisation's stated vision or long-term goal",
-  "sectors": ["array of thematic sectors, e.g. Education, Girls' Education, Health"],
-  "geographies": ["array of countries or regions where the organisation works"],
-  "beneficiaries": "string — who the organisation primarily serves",
-  "fundingNeedsMin": number or null — minimum realistic single grant ask in GBP,
-  "fundingNeedsMax": number or null — maximum realistic single grant ask in GBP,
-  "fundingNeedsNarrative": "string — 1-2 sentences explaining the funding need and how grant money would typically be used",
-  "currentFunders": ["array of current or recent funders named in the documents"],
-  "keyImpactStats": ["array of up to 8 specific, quantified impact statements from the documents, e.g. '92,000 students enrolled across 5 countries in 2024'"],
-  "strategicPriorities": ["array of up to 6 current strategic priorities or focus areas"],
-  "organisationType": "string — e.g. Registered Charity, NGO, Social Enterprise",
-  "registeredCharity": true/false or null,
-  "charityNumber": "string or null",
-  "annualIncome": number or null — most recent annual income in GBP,
-  "additionalContext": "string — any other context that would be relevant to a grant assessor (e.g. upcoming fundraising campaigns, specific AI/innovation ambitions, restrictions on funding)"
-}`;
+Return a Markdown document with EXACTLY this structure (use the same heading levels):
+
+# ${orgName} — Grantee Profile
+
+## Mission
+<!-- One or two sentences stating the organisation's mission -->
+
+## Vision
+<!-- The organisation's stated long-term vision or goal -->
+
+## Organisation Type
+<!-- e.g. Registered Charity, NGO, Social Enterprise. Include charity number if found -->
+
+## Sectors
+<!-- Bullet list of thematic sectors, e.g.: -->
+- Education
+- Girls' Education
+
+## Geographies
+<!-- Bullet list of countries or regions where the organisation works -->
+
+## Beneficiaries
+<!-- Who the organisation primarily serves -->
+
+## Funding Needs
+<!-- Realistic grant size range in GBP and a 1-2 sentence narrative on how funding is used -->
+
+**Typical grant ask:** £X,000 – £X,000
+**Narrative:** ...
+
+## Current & Recent Funders
+<!-- Bullet list of named funders from the documents -->
+
+## Key Impact Statistics
+<!-- Up to 8 specific, quantified impact statements from the documents -->
+- ...
+
+## Strategic Priorities
+<!-- Up to 6 current strategic priorities or focus areas -->
+- ...
+
+## Annual Income
+<!-- Most recent annual income figure with year, or "Not stated" -->
+
+## Additional Context
+<!-- Any other context relevant to a grant assessor: upcoming campaigns, AI/innovation ambitions, restrictions on funding, recent changes, etc. -->
+`
+
+// ─── Grantor / Funder Profile Builder ────────────────────────────────────────
+
+export const FUNDER_PROFILE_SYSTEM_PROMPT = `You are an expert grant researcher specialising in philanthropic funding for international development.
+Your task is to read published guidelines, priorities, and any other material from a grant-making foundation and produce a clear, well-structured Markdown profile that fundraisers can use to assess fit.
+
+Rules:
+- Be specific and evidence-based — extract named programme areas, explicit eligibility criteria, stated exclusions, and published grant ranges.
+- If a field cannot be determined from the documents, write "Not stated" rather than omitting the section.
+- Do NOT invent information. State only what is evidenced in the source material.
+- Output ONLY a Markdown document — no JSON, no preamble, no explanation outside the Markdown.`
+
+export const FUNDER_PROFILE_USER_PROMPT = (funderName, rawText) => `
+Funder name: ${funderName}
+
+Below are the source materials (guidelines, website text, annual reports, etc.). Extract the structured funder profile and return it as a Markdown document using exactly the headings and structure shown below.
+
+SOURCE MATERIALS:
+${rawText}
+
+Return a Markdown document with EXACTLY this structure:
+
+# ${funderName} — Funder Profile
+
+## About
+<!-- Brief description of the foundation: history, mission, type (family foundation, corporate, government, etc.) -->
+
+## Funding Themes & Objectives
+<!-- Bullet list of the funder's stated programme areas and strategic themes -->
+- ...
+
+## Geographic Focus
+<!-- Countries, regions, or continents the funder prioritises. Note any exclusions -->
+
+## Eligible Organisation Types
+<!-- Who can apply: registered charities, NGOs, social enterprises, universities, etc. Note any restrictions -->
+
+## Typical Grant Size
+<!-- Published grant ranges or typical award amounts in GBP (or original currency). Note multi-year availability if mentioned -->
+
+**Range:** £X,000 – £X,000
+**Notes:** ...
+
+## Exclusions & Ineligibility
+<!-- Explicit exclusions: what the funder will NOT fund (sectors, org types, geographies, activities) -->
+- ...
+
+## Application Process & Deadlines
+<!-- How to apply, deadlines, expressions of interest, open/closed cycles -->
+
+## Notable Priorities & Recent Grants
+<!-- Any stated strategic priorities for the current period; examples of recently funded work if available -->
+
+## Additional Context
+<!-- Relationship history with PEAS or similar organisations; any nuances a fundraiser should know -->
+`
 
 // ─── Fit Assessor ─────────────────────────────────────────────────────────────
 
@@ -58,16 +142,20 @@ Core principles:
 4. IDENTIFY gaps honestly — what information is missing or unclear from the funder's published guidelines that would need to be confirmed.
 5. If you make an assumption (e.g. grant size is not published), state it explicitly in the assumptions array.
 6. Be concise in rationales — 2-4 sentences per criterion. Evidence quotes should be short, direct phrases.
-7. Output ONLY valid JSON matching the schema. No markdown, no prose outside the JSON.`;
+7. Output ONLY valid JSON matching the schema. No markdown, no prose outside the JSON.`
 
-export const ASSESS_USER_PROMPT = (partnerProfile, criteriaWeights, funderText) => `
-PARTNER PROFILE (JSON):
-${JSON.stringify(partnerProfile, null, 2)}
+export const ASSESS_USER_PROMPT = (
+  partnerMarkdown,
+  criteriaWeights,
+  funderText,
+) => `
+PARTNER / GRANTEE PROFILE (Markdown):
+${partnerMarkdown}
 
 SCORING CRITERIA AND WEIGHTS:
-${criteriaWeights.map((c) => `- ${c.key} (${c.label}): weight ${c.weight}%`).join('\n')}
+${criteriaWeights.map((c) => `- ${c.key} (${c.label}): weight ${c.weight}%`).join("\n")}
 
-FUNDER GUIDELINES / PRIORITIES:
+FUNDER / GRANTOR GUIDELINES & PROFILE:
 ${funderText}
 
 Score the fit and return a JSON object with exactly this structure:
@@ -99,16 +187,4 @@ Scoring bands for overall verdict:
 - Partially Aligned: overall score 40-69
 - Not Aligned: overall score < 40
 
-If there is a critical eligibility exclusion (e.g. funder explicitly does not fund the organisation's type or geography), the verdict must be "Not Aligned" regardless of other scores.`;
-
-// ─── JSON schema hints for response_format validation ────────────────────────
-
-export const PROFILE_SCHEMA_HINT = {
-  type: 'object',
-  required: ['mission', 'sectors', 'geographies', 'beneficiaries', 'keyImpactStats'],
-};
-
-export const ASSESS_SCHEMA_HINT = {
-  type: 'object',
-  required: ['overallScore', 'verdict', 'criteria', 'keyFactors', 'gapsRisks', 'nextStep'],
-};
+If there is a critical eligibility exclusion (e.g. funder explicitly does not fund the organisation's type or geography), the verdict must be "Not Aligned" regardless of other scores.`

@@ -2,10 +2,12 @@ import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import AssessPage from './pages/AssessPage.jsx';
 import HistoryPage from './pages/HistoryPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
-import { LayoutDashboard, History, Settings } from 'lucide-react';
+import FundersPage from './pages/FundersPage.jsx';
+import { LayoutDashboard, History, Settings, Globe } from 'lucide-react';
 
 const navItems = [
   { to: '/assess', label: 'Assess', icon: LayoutDashboard },
+  { to: '/funders', label: 'Funders', icon: Globe },
   { to: '/history', label: 'History', icon: History },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
@@ -55,6 +57,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/assess" replace />} />
           <Route path="/assess" element={<AssessPage />} />
+          <Route path="/funders" element={<FundersPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/:partnerId" element={<SettingsPage />} />

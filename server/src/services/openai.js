@@ -2,6 +2,8 @@ import OpenAI from 'openai';
 import {
   PROFILE_SYSTEM_PROMPT,
   PROFILE_USER_PROMPT,
+  FUNDER_PROFILE_SYSTEM_PROMPT,
+  FUNDER_PROFILE_USER_PROMPT,
   ASSESS_SYSTEM_PROMPT,
   ASSESS_USER_PROMPT,
 } from './prompts.js';
@@ -21,43 +23,65 @@ function getClient() {
 const MODEL = () => process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
 /**
- * Build a structured partner profile from raw extracted text.
- * Returns the parsed JSON profile object + token usage.
+ * Build a Markdown profile for a grantee (partner) from raw extracted text.
+ * Returns { markdown, tokensUsed, model }.
  */
 export async function buildProfile(orgName, rawText) {
   const client = getClient();
-
-  // Limit to ~60k chars to stay within context
   const safeText = truncateText(rawText, 60000);
 
   const response = await client.chat.completions.create({
     model: MODEL(),
     temperature: 0,
-    response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: PROFILE_SYSTEM_PROMPT },
       { role: 'user', content: PROFILE_USER_PROMPT(orgName, safeText) },
     ],
   });
 
-  const content = response.choices[0].message.content;
-  const profile = JSON.parse(content);
+  const markdown = response.choices[0].message.content.trim();
 
   return {
-    profile,
+    markdown,
     tokensUsed: response.usage?.total_tokens ?? 0,
     model: MODEL(),
   };
 }
 
 /**
- * Assess the fit between a stored partner profile and funder text.
- * Returns the full structured assessment JSON + token usage.
+ * Build a Markdown profile for a grantor (funder) from raw extracted text.
+ * Returns { markdown, tokensUsed, model }.
  */
-export async function assessFit(partnerProfile, criteriaWeights, funderRawText) {
+export async function buildFunderProfile(funderName, rawText) {
   const client = getClient();
+  const safeText = truncateText(rawText, 60000);
 
-  // Keep funder text concise — large docs rarely add more signal beyond 40k chars
+  const response = await client.chat.completions.create({
+    model: MODEL(),
+    temperature: 0,
+    messages: [
+      { role: 'system', content: FUNDER_PROFILE_SYSTEM_PROMPT },
+      { role: 'user', content: FUNDER_PROFILE_USER_PROMPT(funderName, safeText) },
+    ],
+  });
+
+  const markdown = response.choices[0].message.content.trim();
+
+  return {
+    markdown,
+    tokensUsed: response.usage?.total_tokens ?? 0,
+    model: MODEL(),
+  };
+}
+
+/**
+ * Assess the fit between partner and funder.
+ * partnerMarkdown: the editable Markdown profile (preferred).
+ * Falls back to JSON.stringify(structuredProfile) for legacy partners.
+ * Returns { assessment, tokensUsed, model }.
+ */
+export async function assessFit(partnerMarkdown, criteriaWeights, funderRawText) {
+  const client = getClient();
   const safeFunderText = truncateText(funderRawText, 40000);
 
   const response = await client.chat.completions.create({
@@ -68,7 +92,7 @@ export async function assessFit(partnerProfile, criteriaWeights, funderRawText) 
       { role: 'system', content: ASSESS_SYSTEM_PROMPT },
       {
         role: 'user',
-        content: ASSESS_USER_PROMPT(partnerProfile, criteriaWeights, safeFunderText),
+        content: ASSESS_USER_PROMPT(partnerMarkdown, criteriaWeights, safeFunderText),
       },
     ],
   });
@@ -87,7 +111,6 @@ export async function assessFit(partnerProfile, criteriaWeights, funderRawText) 
       assessment.overallScore = Math.round(weighted / totalWeight);
     }
 
-    // Recalculate weightedScore per criterion
     assessment.criteria = assessment.criteria.map((c) => ({
       ...c,
       weightedScore: parseFloat(((c.score || 0) * (c.weight || 0) / 100).toFixed(1)),
@@ -103,7 +126,7 @@ export async function assessFit(partnerProfile, criteriaWeights, funderRawText) 
     assessment.verdict = 'Not Aligned';
   }
 
-  // Check if any eligibility criterion scored critically low (<=20) — override to Not Aligned
+  // Eligibility override
   const eligibilityCriterion = assessment.criteria?.find((c) => c.key === 'eligibility');
   if (eligibilityCriterion && eligibilityCriterion.score <= 20) {
     assessment.verdict = 'Not Aligned';
