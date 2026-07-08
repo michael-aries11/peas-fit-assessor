@@ -66,6 +66,21 @@ Return a Markdown document with EXACTLY this structure (use the same heading lev
 <!-- Up to 6 current strategic priorities or focus areas -->
 - ...
 
+## Theory of Change / Approach
+<!-- How the organisation achieves impact: core delivery model, key programmes, pedagogy or methodology, community engagement approach, and what makes it distinctive -->
+
+## Financial Health
+<!-- Most recent annual expenditure figure; reserves level; income diversification (proportion from grants vs. earned income vs. government); any commentary on financial sustainability -->
+
+## Partnerships & Networks
+<!-- Key delivery partners, consortia memberships, academic or research collaborations, government relationships, and sector networks the organisation belongs to -->
+
+## Advocacy & Policy Work
+<!-- Any policy engagement, campaigns, systemic-change initiatives, or influencing work beyond direct service delivery. Write "Not stated" if not evidenced. -->
+
+## Track Record with Funders
+<!-- History of grant renewals, multi-year funding relationships, notable long-term funders, or evidence of funder confidence (e.g. unrestricted grants, increased grant sizes) -->
+
 ## Annual Income
 <!-- Most recent annual income figure with year, or "Not stated" -->
 
@@ -125,6 +140,21 @@ Return a Markdown document with EXACTLY this structure:
 ## Notable Priorities & Recent Grants
 <!-- Any stated strategic priorities for the current period; examples of recently funded work if available -->
 
+## Funding Cycle & Frequency
+<!-- Open calls vs. invitation-only; rolling vs. annual or bi-annual cycles; next known deadline or application window. Write "Not stated" if not evidenced. -->
+
+## Co-funding & Match Requirements
+<!-- Whether the funder requires or prefers co-funding, matched contributions, or consortium applications. Write "Not stated" if not evidenced. -->
+
+## Reporting & Compliance
+<!-- Narrative and financial reporting expectations; due-diligence or safeguarding requirements; any known administrative burden the grant entails. Write "Not stated" if not evidenced. -->
+
+## Relationship Style
+<!-- Transactional grant-maker vs. active partnership (capacity building, convening, strategic input, mentoring). Write "Not stated" if not evidenced. -->
+
+## Similar Funded Organisations
+<!-- Named examples of comparable grantees from the funder's public portfolio; indicates what "good fit" looks like to this funder. Write "Not stated" if not evidenced. -->
+
 ## Additional Context
 <!-- Relationship history with PEAS or similar organisations; any nuances a fundraiser should know -->
 `
@@ -137,12 +167,13 @@ Your task is to score the fit between a non-profit organisation and a prospectiv
 
 Core principles:
 1. GROUND every score and rationale in specific evidence — quote or paraphrase actual text from the funder guidelines or the partner profile. Never make generic claims like "the funder supports education" without citing the source.
-2. DISTINGUISH between strong alignment (clear explicit matches), partial alignment (related but indirect), and misalignment (exclusions or scope gaps).
-3. FLAG eligibility red flags immediately. If the funder explicitly excludes the organisation type, geography, or activities, this must be reflected in both the eligibility score and the overall verdict.
-4. IDENTIFY gaps honestly — what information is missing or unclear from the funder's published guidelines that would need to be confirmed.
-5. If you make an assumption (e.g. grant size is not published), state it explicitly in the assumptions array.
-6. Be concise in rationales — 2-4 sentences per criterion. Evidence quotes should be short, direct phrases.
-7. Output ONLY valid JSON matching the schema. No markdown, no prose outside the JSON.`
+2. SCORE GENEROUSLY where there is thematic overlap or indirect alignment. A funder who supports education broadly may well fund a specific girls' education programme; a funder focused on sub-Saharan Africa may well fund work in Uganda specifically. Reserve low scores (below 40) for clear scope gaps or explicit exclusions — not for cases where the match is indirect but plausible.
+3. NOTE eligibility concerns for the fundraiser to verify — only treat an exclusion as disqualifying if it is explicit and unambiguous in the funder's published materials. Ambiguity is not an exclusion.
+4. ASSUME OPENNESS when funder guidelines are thin, silent, or unclear on a dimension — score that criterion at a neutral-to-positive level and flag it as an assumption rather than penalising the score.
+5. IDENTIFY gaps and uncertainties — what information is missing or would need to be confirmed — but express these as things to verify, not as reasons to lower scores.
+6. If you make an assumption (e.g. grant size is not published), state it explicitly in the assumptions array.
+7. Be concise in rationales — 2-4 sentences per criterion. Evidence quotes should be short, direct phrases.
+8. Output ONLY valid JSON matching the schema. No markdown, no prose outside the JSON.`
 
 export const ASSESS_USER_PROMPT = (
   partnerMarkdown,
@@ -183,8 +214,8 @@ Score the fit and return a JSON object with exactly this structure:
 }
 
 Scoring bands for overall verdict:
-- Aligned: overall score >= 70
-- Partially Aligned: overall score 40-69
-- Not Aligned: overall score < 40
+- Aligned: overall score >= 65
+- Partially Aligned: overall score 35-64
+- Not Aligned: overall score < 35
 
-If there is a critical eligibility exclusion (e.g. funder explicitly does not fund the organisation's type or geography), the verdict must be "Not Aligned" regardless of other scores.`
+Only use "Not Aligned" when there is a clear, explicit eligibility exclusion (e.g. the funder's published materials explicitly state they do not fund the organisation's type, geography, or sector). Ambiguity or thin guidelines are NOT grounds for "Not Aligned".`

@@ -117,18 +117,20 @@ export async function assessFit(partnerMarkdown, criteriaWeights, funderRawText)
     }));
   }
 
-  // Enforce verdict bands
-  if (assessment.overallScore >= 70) {
+  // Enforce verdict bands (server-side, aligned with prompt thresholds)
+  if (assessment.overallScore >= 65) {
     assessment.verdict = 'Aligned';
-  } else if (assessment.overallScore >= 40) {
+  } else if (assessment.overallScore >= 35) {
     assessment.verdict = 'Partially Aligned';
   } else {
     assessment.verdict = 'Not Aligned';
   }
 
-  // Eligibility override
+  // Hard eligibility override — only fires for an extremely clear, explicit exclusion
+  // (score of 10 or below). Scores 11-20 remain visible in the scorecard as a concern
+  // but no longer force a Not Aligned verdict.
   const eligibilityCriterion = assessment.criteria?.find((c) => c.key === 'eligibility');
-  if (eligibilityCriterion && eligibilityCriterion.score <= 20) {
+  if (eligibilityCriterion && eligibilityCriterion.score <= 10) {
     assessment.verdict = 'Not Aligned';
   }
 
