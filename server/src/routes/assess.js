@@ -2,7 +2,7 @@ import { Router } from 'express';
 import fs from 'fs/promises';
 import { upload } from '../middleware/upload.js';
 import { extractTextFromFiles } from '../services/extractText.js';
-import { assessFit } from '../services/openai.js';
+import { assessFit, draftProposal } from '../services/openai.js';
 import PartnerProfile from '../models/PartnerProfile.js';
 import FunderProfile from '../models/FunderProfile.js';
 import Assessment from '../models/Assessment.js';
@@ -152,6 +152,139 @@ router.post('/', upload.array('funderFiles', 10), async (req, res, next) => {
     res.json({ assessment: saved });
   } catch (err) {
     await Promise.allSettled(files.map((f) => fs.unlink(f.path)));
+    next(err);
+  }
+});
+
+/**
+ * Resolve the default alignment sources for a proposal:
+ *   - partnerMarkdown: the applicant (grantee) profile — source of truth for org facts
+ *   - funderText:      the funder's priorities/profile — source of truth for funder wants
+ * Returns { partnerMarkdown, funderText } (either may be null/empty).
+ */
+async function resolveDefaultSources(assessment) {
+  const partner = await PartnerProfile.findById(assessment.partnerProfileId);
+  const partnerMarkdown =
+    partner?.profileMarkdown?.trim() ||
+    (partner?.structuredProfile?.mission
+      ? JSON.stringify(partner.structuredProfile, null, 2)
+      : '');
+
+  let funderText = assessment.funderRawText || '';
+  if (assessment.funderProfileId) {
+    const funder = await FunderProfile.findById(assessment.funderProfileId);
+    if (funder) funderText = funder.profileMarkdown?.trim() || funder.rawText || funderText;
+  }
+
+  return { partnerMarkdown, funderText };
+}
+
+// GET /api/assess/:id/proposal-sources — the editable alignment sources for a proposal.
+// Returns any previously-saved (edited) sources, else the resolved defaults, plus the
+// assessment's alignment signals so the fundraiser can see what the case is built on.
+router.get('/:id/proposal-sources', async (req, res, next) => {
+  try {
+    const assessment = await Assessment.findById(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    const defaults = await resolveDefaultSources(assessment);
+    res.json({
+      partnerSource: assessment.proposal?.partnerSource ?? defaults.partnerMarkdown,
+      funderSource: assessment.proposal?.funderSource ?? defaults.funderText,
+      funderName: assessment.funderName,
+      keyFactors: assessment.keyFactors || [],
+      criteria: (assessment.criteria || []).map((c) => ({
+        name: c.name,
+        score: c.score,
+        funderEvidence: c.funderEvidence,
+        partnerEvidence: c.partnerEvidence,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/assess/:id/proposal — draft a tailored grant proposal for an aligned funder.
+// Optional body { partnerSource, funderSource } lets the fundraiser edit the alignment
+// sources the draft is grounded in before generating.
+router.post('/:id/proposal', async (req, res, next) => {
+  try {
+    const assessment = await Assessment.findById(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+
+    // Guard: proposals are only offered when the funder is a strong fit.
+    if (assessment.verdict !== 'Aligned') {
+      return res.status(400).json({
+        error: 'Proposals can only be drafted for funders assessed as "Aligned".',
+      });
+    }
+
+    const defaults = await resolveDefaultSources(assessment);
+
+    // Prefer edited sources from the request; fall back to any saved edits, then defaults.
+    const { partnerSource, funderSource } = req.body || {};
+    const partnerMarkdown =
+      (typeof partnerSource === 'string' && partnerSource.trim()) ||
+      assessment.proposal?.partnerSource ||
+      defaults.partnerMarkdown;
+    const funderText =
+      (typeof funderSource === 'string' && funderSource.trim()) ||
+      assessment.proposal?.funderSource ||
+      defaults.funderText;
+
+    if (!partnerMarkdown) {
+      return res.status(400).json({
+        error: 'No applicant profile is available for this assessment. Rebuild it in Settings or paste it into the applicant source field.',
+      });
+    }
+
+    const { markdown, tokensUsed, model } = await draftProposal(
+      partnerMarkdown,
+      assessment.funderName,
+      funderText,
+      assessment.toObject(),
+    );
+
+    assessment.proposal = {
+      markdown,
+      partnerSource: partnerMarkdown,
+      funderSource: funderText,
+      generatedAt: new Date(),
+      modelUsed: model,
+      tokensUsed,
+    };
+    await assessment.save();
+
+    res.json({ assessment });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/assess/:id/proposal — save human edits to the drafted proposal and/or its sources
+router.patch('/:id/proposal', async (req, res, next) => {
+  try {
+    const { markdown, partnerSource, funderSource } = req.body || {};
+    if (
+      typeof markdown !== 'string' &&
+      typeof partnerSource !== 'string' &&
+      typeof funderSource !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Provide markdown, partnerSource, or funderSource to update.' });
+    }
+    const assessment = await Assessment.findById(req.params.id);
+    if (!assessment) return res.status(404).json({ error: 'Assessment not found' });
+    if (!assessment.proposal?.generatedAt) {
+      return res.status(400).json({ error: 'No proposal has been drafted for this assessment yet.' });
+    }
+
+    if (typeof markdown === 'string') assessment.proposal.markdown = markdown;
+    if (typeof partnerSource === 'string') assessment.proposal.partnerSource = partnerSource;
+    if (typeof funderSource === 'string') assessment.proposal.funderSource = funderSource;
+    await assessment.save();
+    res.json({ assessment });
+  } catch (err) {
     next(err);
   }
 });

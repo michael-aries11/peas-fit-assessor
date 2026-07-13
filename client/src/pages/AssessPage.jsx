@@ -13,6 +13,7 @@ import FileDropZone from '../components/FileDropZone.jsx';
 import AlignmentBadge from '../components/AlignmentBadge.jsx';
 import ScoreCard from '../components/ScoreCard.jsx';
 import CriteriaEditor from '../components/CriteriaEditor.jsx';
+import ProposalPanel from '../components/ProposalPanel.jsx';
 
 const INPUT_METHODS = [
   { id: 'files', label: 'Upload files', icon: Paperclip },
@@ -231,6 +232,8 @@ export default function AssessPage() {
           <p className="text-xs text-gray-400 text-right">
             Model: {result.modelUsed} · {result.tokensUsed?.toLocaleString()} tokens
           </p>
+
+          <ProposalPanel assessment={result} onUpdate={setResult} />
 
           {/* Save as funder profile (one-off only) */}
           {funderMode === 'new' && !result.funderProfileId && (

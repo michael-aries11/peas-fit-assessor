@@ -52,6 +52,20 @@ const AssessmentSchema = new mongoose.Schema(
     assumptions: [String],
     nextStep: { type: String },
 
+    // Optional AI-drafted grant proposal — only generated for aligned funders.
+    // Human-editable after generation.
+    proposal: {
+      markdown: { type: String },
+      // Editable alignment sources fed into the draft: the applicant profile and
+      // the funder's priorities/profile. Persisted so the fundraiser can review
+      // and adjust what the proposal was (or will be) grounded in.
+      partnerSource: { type: String },
+      funderSource: { type: String },
+      generatedAt: { type: Date },
+      modelUsed: { type: String },
+      tokensUsed: { type: Number },
+    },
+
     modelUsed: { type: String },
     tokensUsed: { type: Number },
   },

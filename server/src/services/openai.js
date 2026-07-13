@@ -6,6 +6,8 @@ import {
   FUNDER_PROFILE_USER_PROMPT,
   ASSESS_SYSTEM_PROMPT,
   ASSESS_USER_PROMPT,
+  PROPOSAL_SYSTEM_PROMPT,
+  PROPOSAL_USER_PROMPT,
 } from './prompts.js';
 import { truncateText } from './extractText.js';
 
@@ -136,6 +138,39 @@ export async function assessFit(partnerMarkdown, criteriaWeights, funderRawText)
 
   return {
     assessment,
+    tokensUsed: response.usage?.total_tokens ?? 0,
+    model: MODEL(),
+  };
+}
+
+/**
+ * Draft a tailored grant proposal for a funder that has been assessed as aligned.
+ * partnerMarkdown: the grantee profile (source of truth for org facts).
+ * funderText:      the funder's guidelines / profile markdown.
+ * assessment:      the completed fit assessment (verdict, criteria, keyFactors, etc.).
+ * Returns { markdown, tokensUsed, model }.
+ */
+export async function draftProposal(partnerMarkdown, funderName, funderText, assessment) {
+  const client = getClient();
+  const safePartner = truncateText(partnerMarkdown || '', 40000);
+  const safeFunderText = truncateText(funderText || '', 30000);
+
+  const response = await client.chat.completions.create({
+    model: MODEL(),
+    temperature: 0.4,
+    messages: [
+      { role: 'system', content: PROPOSAL_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: PROPOSAL_USER_PROMPT(safePartner, funderName, safeFunderText, assessment),
+      },
+    ],
+  });
+
+  const markdown = response.choices[0].message.content.trim();
+
+  return {
+    markdown,
     tokensUsed: response.usage?.total_tokens ?? 0,
     model: MODEL(),
   };

@@ -93,6 +93,20 @@ export const getAssessments = (partnerId) =>
 export const getAssessment = (id) => request(`/assess/${id}`);
 export const deleteAssessment = (id) => request(`/assess/${id}`, { method: 'DELETE' });
 
+export const getProposalSources = (id) => request(`/assess/${id}/proposal-sources`);
+export const generateProposal = (id, sources = {}) =>
+  request(`/assess/${id}/proposal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sources),
+  });
+export const updateProposal = (id, fields) =>
+  request(`/assess/${id}/proposal`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields),
+  });
+
 export const runAssessment = ({ partnerId, funderProfileId, funderFiles, pastedText, funderName, criteriaOverride }) => {
   const fd = new FormData();
   if (partnerId) fd.append('partnerId', partnerId);

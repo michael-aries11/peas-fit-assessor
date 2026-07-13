@@ -1,8 +1,9 @@
 /**
- * Prompts for the three OpenAI calls:
- *   1. buildProfile      — condense grantee (partner) docs into a Markdown profile
+ * Prompts for the OpenAI calls:
+ *   1. buildProfile       — condense grantee (partner) docs into a Markdown profile
  *   2. buildFunderProfile — condense grantor (funder) docs into a Markdown profile
- *   3. assessFit         — score fit between the two profiles (output JSON)
+ *   3. assessFit          — score fit between the two profiles (output JSON)
+ *   4. draftProposal      — draft a tailored grant proposal for an ALIGNED funder (Markdown)
  */
 
 // ─── Grantee / Partner Profile Builder ───────────────────────────────────────
@@ -219,3 +220,81 @@ Scoring bands for overall verdict:
 - Not Aligned: overall score < 35
 
 Only use "Not Aligned" when there is a clear, explicit eligibility exclusion (e.g. the funder's published materials explicitly state they do not fund the organisation's type, geography, or sector). Ambiguity or thin guidelines are NOT grounds for "Not Aligned".`
+
+// ─── Proposal Drafter (aligned funders only) ─────────────────────────────────
+
+export const PROPOSAL_SYSTEM_PROMPT = `You are an expert grant writer for international development non-profits, with a strong track record of winning funding from trusts and foundations.
+
+The fundraising team has already assessed this funder as a strong fit for the organisation. Your task is to draft a compelling, funder-tailored grant proposal that the fundraiser can refine and submit.
+
+Core principles:
+1. GROUND everything in the two supplied profiles. Facts about the organisation come ONLY from the APPLICANT PROFILE; facts about what the funder wants come ONLY from the FUNDER PROFILE. Never invent figures, dates, statistics, or facts about either party.
+2. MAKE THE CASE TO THE FUNDER'S PRIORITIES. Read the funder profile and identify the funder's specific stated priorities, themes, and objectives. Build the proposal around them: address each major funder priority explicitly and show, with evidence, how the organisation meets it.
+3. SOURCE EVERY ALIGNMENT CLAIM FROM BOTH PROFILES. When you assert a match, back it with a concrete point drawn from the funder profile (what they prioritise) AND a concrete point drawn from the applicant profile (how the organisation delivers on it). Do not make generic alignment claims that are not traceable to both profiles.
+4. TAILOR the language. Mirror the funder's own wording and framing so the proposal reads as written specifically for them.
+5. USE bracketed placeholders like [INSERT: specific project budget] or [CONFIRM: exact grant amount] wherever a concrete detail is required but is not evidenced in the source material. Do NOT fabricate the detail — flag it for the fundraiser to complete.
+6. BE persuasive but credible and concise. Write in clear British English, in the organisation's voice (first person plural — "we", "our"). Avoid hype and unsupported superlatives.
+7. RESPECT the funder's constraints. Frame the funding ask within the funder's published grant range where known; otherwise use a placeholder.
+8. Output ONLY a Markdown document — no JSON, no preamble, no commentary outside the proposal itself.`
+
+export const PROPOSAL_USER_PROMPT = (partnerMarkdown, funderName, funderText, assessment) => {
+  const a = assessment || {};
+  const criteriaLines = (a.criteria || [])
+    .map(
+      (c) =>
+        `- ${c.name} (score ${c.score}/100): ${c.rationale || ''}${
+          c.funderEvidence ? ` [Funder: "${c.funderEvidence}"]` : ''
+        }`,
+    )
+    .join('\n');
+
+  return `Draft a grant proposal from the organisation described below to the funder "${funderName || 'the funder'}".
+
+Use ONLY the two profiles below as your factual sources. The APPLICANT PROFILE is the only source of facts about the organisation; the FUNDER PROFILE is the only source of the funder's priorities. Every alignment point you make must be traceable to both.
+
+=== APPLICANT PROFILE (source of truth for the organisation) ===
+${partnerMarkdown}
+
+=== FUNDER PROFILE / GUIDELINES (source of truth for the funder's priorities) ===
+${funderText}
+
+FIT ASSESSMENT SUMMARY (already completed — use this to target the proposal):
+- Verdict: ${a.verdict || 'Aligned'} (overall score ${a.overallScore ?? 'n/a'}/100)
+${a.verdictSummary ? `- Summary: ${a.verdictSummary}` : ''}
+${criteriaLines ? `- Alignment by criterion:\n${criteriaLines}` : ''}
+${a.keyFactors?.length ? `- Strongest alignment factors: ${a.keyFactors.join('; ')}` : ''}
+${a.gapsRisks?.length ? `- Gaps / risks to pre-empt in the narrative: ${a.gapsRisks.join('; ')}` : ''}
+${a.nextStep ? `- Suggested next step from assessment: ${a.nextStep}` : ''}
+
+Return a Markdown grant proposal using EXACTLY this structure (keep the headings):
+
+# Grant Proposal — [Organisation] to ${funderName || '[Funder]'}
+
+## Executive Summary
+<!-- 1 short paragraph: who we are, what we're asking for, and why this funder is the right partner -->
+
+## About the Organisation
+<!-- Mission, track record, and the credibility markers most relevant to this funder -->
+
+## Alignment with [Funder]'s Priorities
+<!-- The heart of the proposal. Identify the funder's specific stated priorities from the FUNDER PROFILE and address each one in turn. For every priority, use a "**Funder priority:** … → **How we deliver:** …" structure, citing the concrete funder priority AND the concrete evidence from the applicant profile that demonstrates the match. Cover each of the funder's major priorities. -->
+
+## The Proposed Programme / Project
+<!-- What the grant would fund. Concrete activities and delivery approach, grounded in the organisation's real programmes. Use [INSERT] placeholders for project specifics not in the profile -->
+
+## Expected Outcomes & Impact
+<!-- Measurable outcomes and beneficiaries reached. Use the organisation's real impact statistics where available; use [INSERT] placeholders otherwise -->
+
+## Budget & Funding Request
+<!-- The amount requested (framed within the funder's grant range where known) and how funds would be used. Use [CONFIRM]/[INSERT] placeholders for exact figures -->
+
+## Monitoring, Evaluation & Reporting
+<!-- How we will track and report on results, addressing any reporting expectations the funder has -->
+
+## Why This Partnership
+<!-- A short, compelling close reinforcing mutual fit and inviting next steps -->
+
+## Notes for the Fundraiser
+<!-- A short bullet list of every placeholder to complete and any assumptions made — this section is internal, not part of the submitted proposal -->
+`;
+};

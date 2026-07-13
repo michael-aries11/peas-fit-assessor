@@ -3,6 +3,7 @@ import { Trash2, ChevronRight, Loader2, AlertCircle, Clock } from 'lucide-react'
 import { getAssessments, getAssessment, deleteAssessment } from '../lib/api.js';
 import AlignmentBadge from '../components/AlignmentBadge.jsx';
 import ScoreCard from '../components/ScoreCard.jsx';
+import ProposalPanel from '../components/ProposalPanel.jsx';
 
 function VerdictBadge({ verdict, score }) {
   const color =
@@ -144,6 +145,7 @@ export default function HistoryPage() {
                     <p className="text-xs text-gray-400 text-right">
                       Model: {detail.modelUsed} · {detail.tokensUsed?.toLocaleString()} tokens
                     </p>
+                    <ProposalPanel assessment={detail} onUpdate={setDetail} />
                   </>
                 )}
               </div>
